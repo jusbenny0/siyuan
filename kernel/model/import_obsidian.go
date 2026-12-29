@@ -1440,7 +1440,11 @@ func scanObsidianSource(data []byte) *obsidianScanResult {
 			if closeAt := bytes.Index(data[i+2:], []byte("]]")); closeAt >= 0 {
 				end := i + 2 + closeAt + 2
 				inside := string(data[i+2 : i+2+closeAt])
-				target, alias, _ := strings.Cut(inside, "|")
+				target, alias, hasAlias := strings.Cut(inside, "|")
+				if hasAlias {
+					// 表格中的分隔符写作 \|，转义用的反斜杠不属于链接目标。
+					target = strings.TrimSuffix(target, "\\")
+				}
 				ret.Wikis = append(ret.Wikis, obsidianWikiToken{
 					Start: start, End: end, Raw: string(data[start:end]), Target: strings.TrimSpace(target),
 					Alias: strings.TrimSpace(alias), Embed: embed,

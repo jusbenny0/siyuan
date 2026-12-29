@@ -682,6 +682,52 @@ func TestStartObsidianVaultAnalysisReplacesPreImportTask(t *testing.T) {
 	}
 }
 
+func TestTransformObsidianTablePipes(t *testing.T) {
+	current := newObsidianTestDoc("Current")
+	note := newObsidianTestDoc("Folder/Note")
+	headingID := ast.NewNodeID()
+	note.HeadingByText["section"] = []string{headingID}
+	note.HeadingByChain["section"] = []string{headingID}
+	assetSource := &obsidianSourceFile{RelPath: "image.png"}
+	asset := &obsidianAssetPlan{Source: assetSource, FinalName: "image-" + ast.NewNodeID() + ".png"}
+	vault := &obsidianVaultContext{
+		DocsByRel:  map[string]*obsidianDocPlan{obsidianPathKey(current.RelPath): current, obsidianPathKey(note.RelPath): note},
+		DocsByBase: map[string][]*obsidianDocPlan{"current": {current}, "note": {note}},
+		Assets:     map[string]*obsidianAssetPlan{obsidianPathKey(assetSource.RelPath): asset},
+	}
+	source := []byte("| A | B | C |\n| --- | --- | --- |\n| ![[image.png\\|100]] | [[Note\\|Alias]] | [[Note#Section\\|Part]] |\n")
+	transformed, stats := transformObsidianMarkdown(vault, current, source)
+	for _, expected := range []string{"](assets/" + asset.FinalName + "){: style=\"width: 100px;\"}", "((" + note.ID + " \"Alias\"))", "((" + headingID + " \"Part\"))"} {
+		if !strings.Contains(string(transformed), expected) {
+			t.Fatalf("transformed Markdown does not contain %q:\n%s", expected, transformed)
+		}
+	}
+
+	tree, err := parseObsidianMd(transformed, vault, current, stats)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cells, blockRefs, images int
+	ast.Walk(tree.Root, func(node *ast.Node, entering bool) ast.WalkStatus {
+		if !entering {
+			return ast.WalkContinue
+		}
+		if node.Type == ast.NodeTableCell {
+			cells++
+		}
+		if treenode.IsBlockRef(node) {
+			blockRefs++
+		}
+		if node.Type == ast.NodeImage {
+			images++
+		}
+		return ast.WalkContinue
+	})
+	if cells != 6 || blockRefs != 2 || images != 1 {
+		t.Fatalf("unexpected table: %d cells, %d block refs, %d images\n%s", cells, blockRefs, images, transformed)
+	}
+}
+
 func newObsidianTestDoc(relPath string) *obsidianDocPlan {
 	return &obsidianDocPlan{
 		RelPath: relPath, Title: strings.TrimPrefix(relPath, pathDirForTest(relPath)), ID: ast.NewNodeID(),
